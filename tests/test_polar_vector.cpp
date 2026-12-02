@@ -76,6 +76,30 @@ int main() {
     check(wrapped.valid() && wrapped.copy_start(4) == -1 && wrapped.physical(4) == 1);
     for (long i = 0; i < wrapped.count(); ++i)
         check(wrapped.logical(wrapped.physical(i)) == i);
+    // The host chooses the cursor sample; buffer translation is identical for both timebases.
+    check(!empty.cursor_copy_start(0));
+    check(!DirectBuffer(6, 5, 0).cursor_copy_start(0));
+    check(!DirectBuffer(5, 5, 5).cursor_copy_start(0));
+    check(!filling.cursor_copy_start(-1));
+    check(!filling.cursor_copy_start(3));
+    check(filling.cursor_copy_start(0) == 0);
+    check(filling.cursor_copy_start(2) == 2);
+    check(wrapped.cursor_copy_start(2) == -5);
+    check(wrapped.cursor_copy_start(1) == -1);
+    check(!wrapped.cursor_copy_start(5));
+    for (long capacity = 1; capacity <= 128; ++capacity) {
+        for (long next = 0; next < capacity; ++next) {
+            const DirectBuffer buffer(capacity, capacity, next);
+            for (long i = 0; i < capacity; ++i)
+                check(buffer.cursor_copy_start(buffer.physical(i)) == i - capacity);
+        }
+        for (long count = 1; count < capacity; ++count) {
+            const DirectBuffer buffer(count, capacity, count);
+            for (long i = 0; i < count; ++i)
+                check(buffer.cursor_copy_start(i) == i);
+            check(!buffer.cursor_copy_start(count));
+        }
+    }
     check(!endpoint(*p, 0));
     check(!endpoint(PolarValue{1, std::nullopt}, 10));
     RadialScale scale;

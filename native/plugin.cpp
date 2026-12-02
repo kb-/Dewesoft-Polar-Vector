@@ -27,89 +27,119 @@ bool accepts(const IChannelPtr &channel) {
     return type == dcom::ChannelDataType::ComplexSingle || type == dcom::ChannelDataType::ComplexDouble;
 }
 
-std::optional<pv::PolarValue> readPair(const IChannelPtr &channel, long start) {
-    const auto values = channel->GetScaledDataDoubleEx(start, 1);
-    if (values.vt != (VT_ARRAY | VT_R8) || !values.parray || SafeArrayGetDim(values.parray) != 1)
-        return std::nullopt;
-    long first = 0;
-    long last = 0;
-    if (FAILED(SafeArrayGetLBound(values.parray, 1, &first)) ||
-        FAILED(SafeArrayGetUBound(values.parray, 1, &last)) || static_cast<long long>(last) - first != 1)
-        return std::nullopt;
-    double real = 0;
-    double imaginary = 0;
-    if (FAILED(SafeArrayGetElement(values.parray, &first, &real)) ||
-        FAILED(SafeArrayGetElement(values.parray, &last, &imaginary)))
-        return std::nullopt;
-    return pv::to_polar(real, imaginary);
+// Debug-only diagnostics: consecutive identical failures are limited to once per second.
+// Do not make additional SDK calls solely to populate a diagnostic in the draw callback.
+void traceSample(const wchar_t *reason, long a = 0, long b = 0, long c = 0, double x = 0,
+                 double y = 0, double z = 0) {
+#ifdef _DEBUG
+    static thread_local const wchar_t *previous = nullptr;
+    static thread_local DWORD last = 0;
+    const DWORD now = GetTickCount();
+    if (previous && std::wcscmp(previous, reason) == 0 && now - last < 1000)
+        return;
+    previous = reason;
+    last = now;
+    wchar_t line[512]{};
+    swprintf_s(line, L"PV_SAMPLE %ls a=%ld b=%ld c=%ld x=%.12g y=%.12g z=%.12g\n", reason, a, b, c,
+               x, y, z);
+    OutputDebugStringW(line);
+#else
+    (void)reason;
+    (void)a;
+    (void)b;
+    (void)c;
+    (void)x;
+    (void)y;
+    (void)z;
+#endif
 }
 
-std::optional<long> asyncIndex(const IChannelPtr &channel, const pv::DirectBuffer &buffer, double cursor) {
-    const auto timestamp = [&](long index) { return channel->DBTimeStamp[buffer.physical(index)]; };
-    const double first = timestamp(0);
-    const double last = timestamp(buffer.count() - 1);
-    if (!std::isfinite(first) || !std::isfinite(last) || cursor < first || cursor > last)
-        return std::nullopt;
-    long low = 0;
-    long high = buffer.count();
-    while (low < high) {
-        const long middle = low + (high - low) / 2;
-        const double time = timestamp(middle);
-        if (!std::isfinite(time) || time < first || time > last)
-            return std::nullopt;
-        if (time <= cursor)
-            low = middle + 1;
-        else
-            high = middle;
-    }
-    return low - 1;
+std::optional<pv::PolarValue> rejectSample(const wchar_t *reason, long a = 0, long b = 0, long c = 0,
+                                           double x = 0, double y = 0, double z = 0) {
+    traceSample(reason, a, b, c, x, y, z);
+    return std::nullopt;
+}
+
+std::optional<pv::PolarValue> readPair(const IChannelPtr &channel, long start) {
+    const auto values = channel->GetScaledDataDoubleEx(start, 1);
+    if (values.vt != (VT_ARRAY | VT_R8) || !values.parray)
+        return rejectSample(L"pair variant type / copy start", values.vt, start);
+    const auto dimensions = SafeArrayGetDim(values.parray);
+    if (dimensions != 1)
+        return rejectSample(L"pair dimensions / copy start", static_cast<long>(dimensions), start);
+    long first = 0;
+    long last = 0;
+    const auto lowerResult = SafeArrayGetLBound(values.parray, 1, &first);
+    const auto upperResult = SafeArrayGetUBound(values.parray, 1, &last);
+    if (FAILED(lowerResult) || FAILED(upperResult))
+        return rejectSample(L"pair bounds HRESULTs / copy start", lowerResult, upperResult, start);
+    if (static_cast<long long>(last) - first != 1)
+        return rejectSample(L"pair element bounds / copy start", first, last, start);
+    double real = 0;
+    double imaginary = 0;
+    const auto realResult = SafeArrayGetElement(values.parray, &first, &real);
+    const auto imaginaryResult = SafeArrayGetElement(values.parray, &last, &imaginary);
+    if (FAILED(realResult) || FAILED(imaginaryResult))
+        return rejectSample(L"pair read HRESULTs / copy start", realResult, imaginaryResult, start);
+    const auto value = pv::to_polar(real, imaginary);
+    if (!value)
+        return rejectSample(L"invalid complex pair / copy start", start, 0, 0, real, imaginary);
+    return value;
 }
 
 std::optional<pv::PolarValue> sample(const IVCContextPtr &context, const IDataPtr &data,
                                      const IChannelPtr &channel, bool analyzing, bool acquiring) {
     // Dewesoft can wait for this draw callback while holding its display lock.
     // Read both components with a single SDK buffer copy instead of taking that lock.
-    if (!context || !accepts(channel) || channel->Used != VARIANT_TRUE)
-        return std::nullopt;
+    if (!context || !data)
+        return rejectSample(L"missing display context or data");
+    if (!accepts(channel))
+        return rejectSample(L"missing or incompatible complex scalar");
+    if (channel->Used != VARIANT_TRUE)
+        return rejectSample(L"channel not used");
     if (channel->IsSingleValue == VARIANT_TRUE)
         return readPair(channel, 0);
-    const pv::DirectBuffer buffer(channel->DBDataSize, channel->DBBufSize, channel->DBPos);
-#ifdef _DEBUG
-    if (analyzing && channel->Async == VARIANT_TRUE) {
-        wchar_t line[512];
-        swprintf_s(line, L"PV_ASYNC cursor=%.9g n=%ld cap=%ld next=%ld stored=%hd block=%ld rate=%g range=%ld:%ld:%ld pos=%ld\n",
-                   data->CurrentPosD, channel->DBDataSize, channel->DBBufSize, channel->DBPos, channel->Stored,
-                   data->Samples, data->SampleRateEx, channel->DStartDataAvail, channel->DStopDataAvail,
-                   channel->DStopDataAvailDir, context->GetCurrentSamplePosition(channel));
-        OutputDebugStringW(line);
-        if (buffer.valid()) {
-            swprintf_s(line, L"PV_ASYNC first=%.12g last=%.12g\n", channel->DBTimeStamp[buffer.physical(0)],
-                       channel->DBTimeStamp[buffer.physical(buffer.count() - 1)]);
-            OutputDebugStringW(line);
-        }
-    }
-#endif
+
+    const long count = channel->DBDataSize;
+    const long capacity = channel->DBBufSize;
+    const long next = channel->DBPos;
+    const pv::DirectBuffer buffer(count, capacity, next);
     if (!buffer.valid())
-        return std::nullopt;
+        return rejectSample(L"invalid buffer count / capacity / next", count, capacity, next);
     if (!analyzing && acquiring)
         return readPair(channel, buffer.copy_start(buffer.count() - 1));
-    if (!analyzing || channel->Stored != VARIANT_TRUE)
-        return std::nullopt;
+    if (!analyzing)
+        return rejectSample(L"neither Analyze nor Measure");
+    if (channel->Stored != VARIANT_TRUE)
+        return rejectSample(L"Analyze channel not stored");
 
     const double cursor = data->CurrentPosD;
     const auto block = data->Samples;
     const double rate = data->SampleRateEx;
     if (!std::isfinite(cursor) || block <= 0 || !std::isfinite(rate) || rate <= 0)
-        return std::nullopt;
+        return rejectSample(L"invalid cursor / acquisition rate / block", block, 0, 0, cursor, rate);
     const double start = static_cast<double>(channel->DStartDataAvail) * block / rate;
     const double end =
         (static_cast<double>(channel->DStopDataAvail) * block + channel->DStopDataAvailDir) / rate;
     if (cursor < start || cursor >= end)
-        return std::nullopt;
-    const auto index = channel->Async == VARIANT_TRUE
-                           ? asyncIndex(channel, buffer, cursor)
-                           : buffer.logical(context->GetCurrentSamplePosition(channel));
-    return index ? readPair(channel, buffer.copy_start(*index)) : std::nullopt;
+        return rejectSample(L"cursor outside available range (x=cursor y=start z=end)", 0, 0, 0, cursor,
+                            start, end);
+
+    // Ask the host for the sample at its shared cursor for either timebase.
+    // Do not infer the cursor index from DBTimeStamp or impose an additional resident timestamp range.
+    // The physical-index contract is established for sync; async still requires host acceptance.
+    const long position = context->GetCurrentSamplePosition(channel);
+    const auto copyStart = buffer.cursor_copy_start(position);
+    if (!copyStart)
+        return rejectSample(L"native cursor position / count / next", position, count, next, cursor,
+                            static_cast<double>(capacity));
+    const auto value = readPair(channel, *copyStart);
+#ifdef _DEBUG
+    if (value && channel->Async == VARIANT_TRUE)
+        traceSample(L"async native cursor position / copy start / count", position, *copyStart, count,
+                    cursor, value->magnitude);
+#endif
+    return value;
 }
 
 struct RefreshGuard {
@@ -413,7 +443,8 @@ void PolarVectorWidget::drawCanvasData(DrawDataParams &params) {
             }
         }
         dpi = windowDpi(app);
-    } catch (const _com_error &) {
+    } catch (const _com_error &error) {
+        traceSample(L"draw/sample COM HRESULT", error.Error());
         value.reset();
     }
     double maximum = 1.0;

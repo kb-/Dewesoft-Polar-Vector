@@ -152,6 +152,12 @@ class DirectBuffer {
             return physicalIndex;
         return physicalIndex >= next_ ? physicalIndex - next_ : capacity_ - next_ + physicalIndex;
     }
+    std::optional<long> cursor_copy_start(long physicalIndex) const {
+        if (!valid())
+            return std::nullopt;
+        const auto index = logical(physicalIndex);
+        return index ? std::optional<long>(copy_start(*index)) : std::nullopt;
+    }
 
   private:
     long count_;
