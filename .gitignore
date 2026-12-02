@@ -1,0 +1,15 @@
+/build/
+/out/
+/.vs/
+CMakeUserPresets.json
+*.user
+*.suo
+*.pdb
+*.obj
+*.vc
+*.dll
+*.exe
+*.tlh
+*.tli
+*.dxd
+*.dxs
