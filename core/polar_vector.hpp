@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <optional>
 
@@ -128,6 +129,25 @@ inline std::optional<Arrow> arrow_geometry(const Endpoint &end, double radius, d
     return Arrow{
         {point(0, -shaftWidth), point(base, -shaftWidth), point(base, shaftWidth), point(0, shaftWidth)},
         {tip, point(base, headWidth), point(base, -headWidth)}};
+}
+
+// Request preceding asynchronous samples in acquisition-clock ticks.
+// Preserve a wider default window; clamp to the recording start.
+inline std::int64_t async_region_start(std::int64_t first, std::int64_t cursor,
+                                       std::int64_t defaultStart, double sampleRate,
+                                       double expectedAsyncRate) {
+    if (first > cursor || !std::isfinite(sampleRate) || sampleRate <= 0)
+        return defaultStart;
+    const double seconds = std::isfinite(expectedAsyncRate) && expectedAsyncRate > 0
+                               ? (std::min)(60.0, 8.0 / expectedAsyncRate)
+                               : 10.0;
+    const long double ticks = std::ceil(static_cast<long double>(seconds) * sampleRate);
+    // Compare before converting to an integer, including extreme rates.
+    const long double available = static_cast<long double>(cursor) - first;
+    if (ticks >= available || ticks >= static_cast<long double>((std::numeric_limits<std::int64_t>::max)()))
+        return first;
+    const auto extended = cursor - static_cast<std::int64_t>(ticks);
+    return (std::max)(first, (std::min)(defaultStart, extended));
 }
 
 // Logical indexes run from the oldest resident sample to the newest.

@@ -206,6 +206,61 @@ IChannelPtr PolarVectorWidget::selectedChannel() const {
     return channels.getCount() == 1 ? channels[0].DCOMChannel() : IChannelPtr{};
 }
 
+void PolarVectorWidget::getDataRegion(T_RecordPosition &min, T_RecordPosition &max) {
+    // Keep the template's region for synchronous channels and as the forward boundary.
+    Widget::getDataRegion(min, max);
+    try {
+        const auto app = getDewesoftApp();
+        const auto data = app ? app->Data : IDataPtr{};
+        if (!data || data->AnalyseMode != VARIANT_TRUE)
+            return;
+        const auto channel = selectedChannel();
+        if (!accepts(channel) || channel->Async != VARIANT_TRUE || channel->IsSingleValue == VARIANT_TRUE)
+            return;
+        const long block = data->Samples;
+        const double rate = data->SampleRateEx;
+        if (block <= 0 || !std::isfinite(rate) || rate <= 0)
+            return;
+        const auto absolute = [block](const T_RecordPosition &position) {
+            return static_cast<std::int64_t>(position.Mid) * block + position.Dir;
+        };
+        const auto cursor = absolute(data->CurrentPos);
+        const auto first = absolute(data->FirstTimeStamp);
+        const double expected = channel->ExpectedAsyncRate;
+        const auto start = pv::async_region_start(first, cursor, absolute(min), rate, expected);
+        if (start > absolute(max))
+            return;
+
+        // Host positions use an acquisition block and sample offset within the block.
+        auto mid = start / block;
+        auto dir = start % block;
+        if (dir < 0) {
+            --mid;
+            dir += block;
+        }
+        if (mid < (std::numeric_limits<long>::min)() || mid > (std::numeric_limits<long>::max)())
+            return;
+        min.Mid = static_cast<long>(mid);
+        min.Dir = static_cast<long>(dir);
+#ifdef _DEBUG
+        static thread_local bool logged = false;
+        static thread_local DWORD last = 0;
+        const DWORD now = GetTickCount();
+        if (!logged || now - last >= 1000) {
+            logged = true;
+            last = now;
+            wchar_t line[256]{};
+            swprintf_s(line, L"PV_REGION async cursor=%.12g start=%.12g end=%.12g expectedHz=%.12g\n",
+                       static_cast<double>(cursor) / rate, static_cast<double>(start) / rate,
+                       static_cast<double>(absolute(max)) / rate, expected);
+            OutputDebugStringW(line);
+        }
+#endif
+    } catch (const _com_error &error) {
+        traceSample(L"data region COM HRESULT", error.Error());
+    }
+}
+
 void PolarVectorWidget::start() { resetSource(); }
 void PolarVectorWidget::inputSlotConnected(InputSlot &) { resetSource(); }
 void PolarVectorWidget::inputSlotDisconnected(InputSlot &) { resetSource(); }

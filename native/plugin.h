@@ -17,6 +17,7 @@ class PolarVectorWidget final : public Dewesoft::Widgets::Api::Widget {
     ~PolarVectorWidget() override;
     static void getPluginProperties(PluginProperties &properties);
     void start() override;
+    void getDataRegion(T_RecordPosition &min, T_RecordPosition &max) override;
     void acceptInputSlots() override;
     void drawCanvasData(Dewesoft::Widgets::Api::DrawDataParams &params) override;
     void inputSlotConnected(InputSlot &) override;
