@@ -133,9 +133,8 @@ inline std::optional<Arrow> arrow_geometry(const Endpoint &end, double radius, d
 
 // Request preceding asynchronous samples in acquisition-clock ticks.
 // Preserve a wider default window; clamp to the recording start.
-inline std::int64_t async_region_start(std::int64_t first, std::int64_t cursor,
-                                       std::int64_t defaultStart, double sampleRate,
-                                       double expectedAsyncRate) {
+inline std::int64_t async_region_start(std::int64_t first, std::int64_t cursor, std::int64_t defaultStart,
+                                       double sampleRate, double expectedAsyncRate) {
     if (first > cursor || !std::isfinite(sampleRate) || sampleRate <= 0)
         return defaultStart;
     const double seconds = std::isfinite(expectedAsyncRate) && expectedAsyncRate > 0

@@ -75,8 +75,10 @@ int main() {
     check(async_region_start(0, 20000, 19900, 1000, std::numeric_limits<double>::quiet_NaN()) == 10000);
     check(async_region_start(0, 100000, 99900, 1000, .001) == 40000);
     check(async_region_start(-2000, 0, -100, 1000, 1) == -2000);
+    // NOLINTBEGIN(cppcheck:syntax,knownConditionTrueFalse)
     check(async_region_start(0, 10, 5, 0, 1) == 5);
     check(async_region_start(10, 0, 5, 1000, 1) == 5);
+    // NOLINTEND(cppcheck:syntax,knownConditionTrueFalse)
     check(async_region_start(0, 20000, 19900, std::numeric_limits<double>::max(), 1) == 0);
     const DirectBuffer empty(0, 4, 0);
     check(!empty.valid());

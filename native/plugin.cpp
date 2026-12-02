@@ -29,8 +29,8 @@ bool accepts(const IChannelPtr &channel) {
 
 // Debug-only diagnostics: consecutive identical failures are limited to once per second.
 // Do not make additional SDK calls solely to populate a diagnostic in the draw callback.
-void traceSample(const wchar_t *reason, long a = 0, long b = 0, long c = 0, double x = 0,
-                 double y = 0, double z = 0) {
+void traceSample(const wchar_t *reason, long a = 0, long b = 0, long c = 0, double x = 0, double y = 0,
+                 double z = 0) {
 #ifdef _DEBUG
     static thread_local const wchar_t *previous = nullptr;
     static thread_local DWORD last = 0;
@@ -40,8 +40,7 @@ void traceSample(const wchar_t *reason, long a = 0, long b = 0, long c = 0, doub
     previous = reason;
     last = now;
     wchar_t line[512]{};
-    swprintf_s(line, L"PV_SAMPLE %ls a=%ld b=%ld c=%ld x=%.12g y=%.12g z=%.12g\n", reason, a, b, c,
-               x, y, z);
+    swprintf_s(line, L"PV_SAMPLE %ls a=%ld b=%ld c=%ld x=%.12g y=%.12g z=%.12g\n", reason, a, b, c, x, y, z);
     OutputDebugStringW(line);
 #else
     (void)reason;
@@ -136,8 +135,8 @@ std::optional<pv::PolarValue> sample(const IVCContextPtr &context, const IDataPt
     const auto value = readPair(channel, *copyStart);
 #ifdef _DEBUG
     if (value && channel->Async == VARIANT_TRUE)
-        traceSample(L"async native cursor position / copy start / count", position, *copyStart, count,
-                    cursor, value->magnitude);
+        traceSample(L"async native cursor position / copy start / count", position, *copyStart, count, cursor,
+                    value->magnitude);
 #endif
     return value;
 }

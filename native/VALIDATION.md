@@ -54,3 +54,9 @@ Remaining merge checks: synchronous Analyze and live Measure regressions on the 
 The user confirmed both additional visual checks with the same installed Debug build: synchronous Analyze follows the yellow cursor correctly, and both synchronous and asynchronous vectors update during live Measure. No rebuild or functional source changes were made between these checks.
 
 The original 1 Hz asynchronous Analyze defect and these basic regressions have passed host acceptance in DewesoftX 2026.2. Remaining checks: full portable suite and available native quality checks, explicit phase/magnitude reference comparison, irregular/sparse asynchronous intervals and long recordings, Release build/deployment, and DewesoftX 2026.1 compatibility. The bounded lookback limitation remains. These results do not imply the complete release acceptance matrix has passed.
+
+## 2026-12-03 — validation rerun
+
+- Native Debug and Release x64 builds passed from the checked-in build script. Debug had no warnings; Release emitted the known LNK4199 delay-load warning. MSVC Code Analysis completed with 15 warnings in generated SDK/template files and no errors.
+- Portable Debug and Release CTest runs passed, 1/1 each. The portable AddressSanitizer executable passed; LLVM printed its known non-fatal Windows interceptor warning. Clang-Format dry run and focused Cppcheck passed.
+- The asynchronous Analyze fix has been visually confirmed on the 2026.2 Debug host, as recorded above. The updated Release binary was built but not redeployed for an asynchronous Analyze host retest. Clang-Tidy remains blocked by the installed Clang/MSVC header mismatch and SDK `#import`; see above. DewesoftX 2026.1 and the remaining acceptance matrix are unverified.
