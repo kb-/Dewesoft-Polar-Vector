@@ -1,6 +1,31 @@
-# PolarVector — DewesoftX widget starter
+# PolarVector — DewesoftX native widget
 
-Portable C++17 geometry/scale core and specification for a new native widget. This is not a compiled Dewesoft plugin. Generate the native widget project on the Windows SDK-equipped development machine using the Dewesoft Visual Studio widget template. Use fresh COM GUIDs and a separate project. Do not copy another plugin's identity.
+PolarVector is a native x64 DewesoftX widget with a portable C++17 geometry and scale core. The implementation uses the installed Dewesoft Visual Studio widget template and SDK; generated vendor files and binaries stay in the ignored `build/native` directory. Development targets DewesoftX 2026.2, with DewesoftX 2026.1 as the intended minimum. See [native validation status](native/VALIDATION.md) for checks completed and host validation still outstanding.
+
+## Build and register the native widget
+
+Run from PowerShell on the SDK-equipped Windows development machine with the Dewesoft SDK environment variables configured:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File native\build.ps1 -Configuration Release
+```
+
+Build outputs stay in `build\native\widget\<Configuration>\bin`. With Dewesoft closed, copy the `.vc` to the host's `Addons64` directory and register the deployed copy for the current Windows user. Use a PowerShell session with permission to write to the Dewesoft installation directory:
+
+```powershell
+$configuration = 'Release'  # Use Debug for the Visual Studio F5 workflow.
+$destination = Join-Path $env:DEWESOFT_EXE_X64 'Addons64\PolarVector'
+New-Item -ItemType Directory -Force -Path $destination | Out-Null
+$widget = Join-Path $destination 'PolarVector64.vc'
+Copy-Item -LiteralPath "build\native\widget\$configuration\bin\PolarVector64.vc" -Destination $widget
+& "$env:WINDIR\System32\regsvr32.exe" /n /i:user $widget
+```
+
+For host debugging, build and deploy `Debug`, open `build\native\widget\Debug\PolarVector.vcxproj` in Visual Studio 2022, select `Debug | x64`, and press F5. This starts the full DewesoftX host with the PolarVector class GUID enabled. After each native code change, stop Dewesoft and copy the new build to `Addons64` again before relaunching.
+
+Create or load a setup, open a Measure display, and find **PolarVector** under **+ Widgets → All**. In the **Slots** panel, assign one **Complex scalar** channel. To try it without hardware, add `complex(3, 4)` in **Ch. setup → Math → Formula**. The arrow should point about 53° above the positive horizontal axis at a magnitude of 5.
+
+Use `-Analyze` for MSVC Code Analysis and `-Tidy` for Visual Studio's Clang-Tidy target. See the [validation status](native/VALIDATION.md) for completed checks and limitations.
 
 ## Requirements and proposed defaults
 
